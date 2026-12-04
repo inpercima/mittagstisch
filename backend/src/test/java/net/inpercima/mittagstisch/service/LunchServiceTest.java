@@ -11,20 +11,26 @@ import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.springframework.data.domain.Pageable;
 
 import net.inpercima.mittagstisch.entity.BistroEntity;
 import net.inpercima.mittagstisch.entity.LunchEntity;
+import net.inpercima.mittagstisch.model.CropBox;
 import net.inpercima.mittagstisch.model.DayEnum;
+import net.inpercima.mittagstisch.model.ImageSourceType;
 import net.inpercima.mittagstisch.model.StatusEnum;
+import net.inpercima.mittagstisch.model.TypeEnum;
 import net.inpercima.mittagstisch.repository.LunchRepository;
 
 class LunchServiceTest {
@@ -131,6 +137,59 @@ class LunchServiceTest {
                 Arguments.of(LocalDate.of(2026, 3, 28)), // Saturday
                 Arguments.of(LocalDate.of(2026, 3, 29)) // Sunday
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void importLunches_selectsImageProcessingByBistroMode(boolean weeklyMenu) throws Exception {
+        ContentService content = mock(ContentService.class);
+        AiService ai = mock(AiService.class);
+        LunchService service = new LunchService(lunchRepository, bistroService, content, ai);
+        BistroEntity bistro = new BistroEntity();
+        bistro.setName("Test");
+        bistro.setUrl("https://example.com");
+        bistro.setSelector("article:first-of-type figure img");
+        bistro.setType(TypeEnum.IMAGE);
+        bistro.setWeeklyMenu(weeklyMenu);
+        LocalDate today = LocalDate.now();
+        LocalDate tomorrow = today.plusDays(1);
+        LocalDate monday = today.with(java.time.DayOfWeek.MONDAY);
+        LocalDate friday = today.with(java.time.DayOfWeek.FRIDAY);
+        String image = "data:image/png;base64,YQ==";
+        String croppedImage = "data:image/png;base64,Yg==";
+        CropBox box = new CropBox(0, 0, 50, 50);
+        String response = """
+                {"today":{"content":[{"name":"A","price":"5 €"},{"name":"B","price":"6 €"}],"status":"SUCCESS"},
+                 "tomorrow":{"content":[{"name":"A","price":"5 €"},{"name":"B","price":"6 €"}],"status":"SUCCESS"}}
+                """;
+        when(bistroService.findAllUnlocked()).thenReturn(List.of(bistro));
+        when(content.extractImageUrlFromWebsite(bistro.getUrl(), bistro.getSelector()))
+                .thenReturn(Optional.of("https://example.com/menu.png"));
+        when(content.downloadImageAsDataUri("https://example.com/menu.png")).thenReturn(image);
+        when(ai.extractCropBox(image, today, tomorrow, null)).thenReturn(Optional.of(box));
+        when(content.cropDataUri(image, box)).thenReturn(croppedImage);
+        when(ai.extractWeeklyDishesFromImage(image, monday, friday, today, tomorrow)).thenReturn(response);
+        when(ai.extractDishesFromImages(List.of(croppedImage), monday, friday, today, tomorrow, null, ImageSourceType.CROPPED))
+                .thenReturn(response);
+        when(content.prepareLunchEntities(response)).thenReturn(new ContentService().prepareLunchEntities(response));
+
+        service.importLunches();
+
+        if (weeklyMenu) {
+            verify(ai).extractWeeklyDishesFromImage(image, monday, friday, today, tomorrow);
+            verify(ai, never()).extractCropBox(any(), any(), any(), any());
+        } else {
+            verify(ai).extractCropBox(image, today, tomorrow, null);
+            verify(ai).extractDishesFromImages(List.of(croppedImage), monday, friday, today, tomorrow, null,
+                    ImageSourceType.CROPPED);
+            verify(ai, never()).extractWeeklyDishesFromImage(any(), any(), any(), any(), any());
+        }
+        ArgumentCaptor<LunchEntity> saved = ArgumentCaptor.forClass(LunchEntity.class);
+        verify(lunchRepository, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(LunchEntity::getDishes)
+                .allSatisfy(dishes -> assertThat(dishes).contains("\"A\"", "\"B\""));
+        assertThat(saved.getAllValues()).extracting(LunchEntity::getDay)
+                .containsExactlyInAnyOrder(DayEnum.TODAY, DayEnum.TOMORROW);
     }
 
     @Test

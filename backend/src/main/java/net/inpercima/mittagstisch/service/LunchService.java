@@ -109,24 +109,28 @@ public class LunchService {
             } else {
                 try {
                     String dataUri = contentService.downloadImageAsDataUri(imageUrl.get());
-                    Optional<CropBox> cropBox = aiService.extractCropBox(dataUri, today, tomorrow, null);
-                    String imageToSend = cropBox
-                            .map(box -> {
-                                try {
-                                    return contentService.cropDataUri(dataUri, box);
-                                } catch (IOException e) {
-                                    log.warn("Failed to crop image for bistro '{}', using full image: {}",
-                                            bistro.getName(), e.getMessage());
+                    if (bistro.isWeeklyMenu()) {
+                        dishes = aiService.extractWeeklyDishesFromImage(dataUri, weekStart, weekEnd, today, tomorrow);
+                    } else {
+                        Optional<CropBox> cropBox = aiService.extractCropBox(dataUri, today, tomorrow, null);
+                        String imageToSend = cropBox
+                                .map(box -> {
+                                    try {
+                                        return contentService.cropDataUri(dataUri, box);
+                                    } catch (IOException e) {
+                                        log.warn("Failed to crop image for bistro '{}', using full image: {}",
+                                                bistro.getName(), e.getMessage());
+                                        return dataUri;
+                                    }
+                                })
+                                .orElseGet(() -> {
+                                    log.warn("No crop box determined for bistro '{}', using full image",
+                                            bistro.getName());
                                     return dataUri;
-                                }
-                            })
-                            .orElseGet(() -> {
-                                log.warn("No crop box determined for bistro '{}', using full image",
-                                        bistro.getName());
-                                return dataUri;
-                            });
-                    dishes = aiService.extractDishesFromImages(List.of(imageToSend), weekStart, weekEnd, today,
-                            tomorrow, null, ImageSourceType.CROPPED);
+                                });
+                        dishes = aiService.extractDishesFromImages(List.of(imageToSend), weekStart, weekEnd, today,
+                                tomorrow, null, ImageSourceType.CROPPED);
+                    }
                 } catch (IOException e) {
                     log.error("Failed to download image for bistro '{}': {}", bistro.getName(), e.getMessage());
                     dishes = "";

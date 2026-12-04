@@ -24,6 +24,9 @@ Migration scripts are located in `src/main/resources/db/migration/` and are appl
 
 To add a new migration, create a file following the naming convention `V<number>__<description>.sql`.
 
+For image-based bistros whose entire weekly menu applies every day, set `weekly_menu` to `TRUE`.
+These images are sent in full to a dedicated extraction prompt instead of being cropped by weekday.
+
 ## Development Mode
 
 ### Playwright browser

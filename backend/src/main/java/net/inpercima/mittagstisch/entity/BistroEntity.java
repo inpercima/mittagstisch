@@ -39,4 +39,7 @@ public class BistroEntity {
 
     @Column
     private boolean locked;
+
+    @Column(nullable = false)
+    private boolean weeklyMenu;
 }

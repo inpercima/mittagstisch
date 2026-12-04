@@ -29,6 +29,29 @@ class ContentServiceTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
+    void extractImageUrlFromWebsite_selectsFirstArticleImage() throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] response = """
+                    <article><figure><img src="/weekly.png"><img src="/second.png"></figure></article>
+                    <article><figure><img src="/other.png"></figure></article>
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length);
+            try (OutputStream body = exchange.getResponseBody()) {
+                body.write(response);
+            }
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertThat(contentService.extractImageUrlFromWebsite(url, "article:first-of-type figure img"))
+                    .contains(url + "/weekly.png");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void extractContentFromWebsite_shouldWaitForJavaScriptRenderedContent() throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {

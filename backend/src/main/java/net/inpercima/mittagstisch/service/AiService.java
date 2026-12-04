@@ -257,6 +257,34 @@ public class AiService {
       + FRAGMENT_AUSGABEFORMAT
       + FRAGMENT_WICHTIG;
 
+  private final String PROMPT_WEEKLY_IMAGE = FRAGMENT_ROLLE + """
+
+      Aufgabe:
+        Das vollständige Bild zeigt eine Wochenkarte ohne einzelne Tagesbereiche.
+        Alle aufgeführten Hauptgerichte gelten täglich innerhalb des Wochenzeitraums.
+        Extrahiere alle Hauptgerichte mit Name und Preis, nicht nur den ersten Eintrag.
+        Die angefragten Tage sind {today} (today) und {tomorrow} (tomorrow).
+
+      """ + FRAGMENT_WOCHENZEITRAUM + """
+
+      Ein Gericht ist eine vollständige Hauptmahlzeit. Fasse zugehörige Bestandteile
+      wie Beilagen oder Dessert mit " | " zu einem Eintrag zusammen.
+
+      Vergleiche zunächst {today} mit dem Wochenzeitraum:
+      - Liegt {today} davor, gib für beide Tage ein leeres Array mit Status NEXT_WEEK aus.
+      - Liegt {today} danach, gib für beide Tage ein leeres Array mit Status OUTDATED aus.
+      - Liegt {today} im Zeitraum, erstelle für jeden der beiden Tage unabhängig das Ergebnis:
+        Liegt das jeweilige Datum im Zeitraum und sind Hauptgerichte erkennbar, gib alle
+        Hauptgerichte mit Status SUCCESS aus; andernfalls Status NO_DATA und ein leeres Array.
+      Wenn beide Daten im Wochenzeitraum liegen, enthalten beide dieselben vollständigen Gerichte.
+
+      Antworte ausschließlich mit reinem JSON, ohne Markdown oder Erklärung.
+      Das oberste Objekt enthält "today" und "tomorrow", jeweils ein Objekt mit
+      "content" (JSON-Array) und "status" (String). Jeder Array-Eintrag ist ein
+      Objekt mit "name" und "price" als Strings. Extrahiere Dessert, Salat, Brot
+      und Getränke nicht als eigenständige Gerichte.
+      """;
+
   // -----------------------------------------------------------------------
   // Prompt for PDF-based bistros
   // Receives full-page images; no pre-cropping.
@@ -313,6 +341,21 @@ public class AiService {
       LocalDate today, LocalDate tomorrow, MimeType mimeType, ImageSourceType imageSourceType) {
     Prompt prompt = buildFromImage(imageUrls, weekStartDate, weekEndDate, today, tomorrow, mimeType, imageSourceType);
     return analyze(prompt);
+  }
+
+  public String extractWeeklyDishesFromImage(String image, LocalDate weekStartDate, LocalDate weekEndDate,
+      LocalDate today, LocalDate tomorrow) {
+    PromptTemplate template = new PromptTemplate(PROMPT_WEEKLY_IMAGE);
+    Prompt textPrompt = template.create(Map.of(
+        "weekStartDate", weekStartDate.toString(),
+        "weekEndDate", weekEndDate.toString(),
+        "today", today.toString(),
+        "tomorrow", tomorrow.toString()));
+    UserMessage message = UserMessage.builder()
+        .text(textPrompt.getContents())
+        .media(List.of(new Media(ContentService.resolveMimeTypeFromValue(image), URI.create(image))))
+        .build();
+    return analyze(new Prompt(List.of(message)));
   }
 
   /**
